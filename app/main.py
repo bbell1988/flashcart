@@ -14,7 +14,8 @@ from app.schemas import (
     OrderCreate,
     OrderOut,
     LoginRequest,
-    Token
+    Token,
+    RoleUpdate
 )
 
 from pydantic import BaseModel
@@ -96,6 +97,26 @@ async def login_user(login_in: LoginRequest, db: AsyncSession = Depends(get_db))
 @app.get('/me', response_model=UserOut)
 async def get_me(current_user: User = Depends(get_current_user)):
     return current_user
+
+@app.patch('/users/{id}/role', response_model=UserOut)
+async def update_user_role(
+    id: int,
+    role_in: RoleUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role('admin')),
+):
+    result = await db.execute(select(User).where(User.id == id))
+    user = result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=404, detail=f'No user exists with id {id}')
+
+    if user.id == current_user.id:
+        raise HTTPException(status_code=400, detail="Cannot change your own role")
+
+    user.role = role_in.role
+    await db.commit()
+    await db.refresh(user)
+    return user
 
 @app.post('/orders', response_model=OrderOut)
 async def place_order(

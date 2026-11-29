@@ -1,5 +1,6 @@
 from pydantic import BaseModel, ConfigDict
 from datetime import datetime
+from typing import Literal
 
 class ProductCreate(BaseModel):
     name: str
@@ -33,6 +34,9 @@ class UserOut(BaseModel):
     email: str
     role: str
     is_active: bool
+
+class RoleUpdate(BaseModel):
+    role: Literal["customer", "admin"]
 
 class LoginRequest(BaseModel):
     email: str
