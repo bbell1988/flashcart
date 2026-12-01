@@ -11,6 +11,23 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
 
+  rabbitmq:
+    image: rabbitmq:3-management
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: flashcart
+      RABBITMQ_DEFAULT_PASS: changeme
+    ports:
+      - "5672:5672"   # AMQP — what the API/relay/worker actually talk to
+      - "15672:15672" # management UI — http://localhost:15672, for inspecting queues by hand
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   api:
     build: .
     restart: unless-stopped
@@ -22,11 +39,41 @@ services:
       postgres_db: flashcart
       postgres_host: postgres
       postgres_port: 5432
+      rabbitmq_user: flashcart
+      rabbitmq_password: changeme
+      rabbitmq_host: rabbitmq
+      rabbitmq_port: 5672
       jwt_secret: ${jwt_secret}
       jwt_algorithm: HS256
       jwt_expire_minutes: 30
     ports:
       - "8000:8000"
 
+  outbox-relay:
+    build: .
+    restart: unless-stopped
+    command: python -m app.outbox_relay
+    depends_on:
+      postgres:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      postgres_user: flashcart
+      postgres_password: changeme
+      postgres_db: flashcart
+      postgres_host: postgres
+      postgres_port: 5432
+      rabbitmq_user: flashcart
+      rabbitmq_password: changeme
+      rabbitmq_host: rabbitmq
+      rabbitmq_port: 5672
+      jwt_secret: ${jwt_secret}
+      jwt_algorithm: HS256
+      jwt_expire_minutes: 30
+
 volumes:
   pgdata:
+  rabbitmq_data:
+
+

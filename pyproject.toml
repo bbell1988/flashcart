@@ -13,6 +13,7 @@ dependencies = [
     "passlib[bcrypt]>=1.7",
     "bcrypt<4.0.0",
     "pyjwt>=2.9",
+    "aio-pika>=9.4",
 ]
 
 [project.optional-dependencies]
@@ -34,3 +35,6 @@ addopts = "-m 'not integration'"
 markers = [
     "integration: hits a real running server over the network instead of the in-process ASGI client; not isolated, requires manual setup, excluded from the default run (opt in with `pytest -m integration`).",
 ]
+
+[tool.setuptools]
+packages = ["app"]

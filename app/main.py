@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
-from app.models import User, Product, Order, OrderItem, IdempotencyKey
+from app.models import User, Product, Order, OrderItem, IdempotencyKey, Outbox
 from app.schemas import (
     UserCreate,
     UserOut,
@@ -217,6 +217,14 @@ async def place_order(
             request_hash=request_hash,
             response_status=200,
             response_body=order_out.model_dump_json(),
+        )
+    )
+    db.add(
+        Outbox(
+            aggregate_type="order",
+            aggregate_id=new_order.id,
+            event_type="order.created",
+            payload=json.dumps({"order_id": new_order.id}),
         )
     )
     await db.commit()
