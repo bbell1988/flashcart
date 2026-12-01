@@ -61,11 +61,20 @@ async def test_concurrent_orders_do_not_oversell_stock():
             client, f"racer-{run_id}@example.com", "pw", "Racer"
         )
         order_body = {"items": [{"product_id": product_id, "quantity": 1}]}
-        headers = {"Authorization": f"Bearer {buyer_token}"}
+        auth_header = {"Authorization": f"Bearer {buyer_token}"}
 
+        # Two genuinely distinct order attempts need two distinct idempotency keys --
+        # reusing one key here would make the second request a replay instead of a
+        # real race, defeating the point of this test.
         response_a, response_b = await asyncio.gather(
-            client.post("/orders", json=order_body, headers=headers),
-            client.post("/orders", json=order_body, headers=headers),
+            client.post(
+                "/orders", json=order_body,
+                headers={**auth_header, "Idempotency-Key": f"race-{run_id}-a"},
+            ),
+            client.post(
+                "/orders", json=order_body,
+                headers={**auth_header, "Idempotency-Key": f"race-{run_id}-b"},
+            ),
         )
 
         statuses = sorted([response_a.status_code, response_b.status_code])

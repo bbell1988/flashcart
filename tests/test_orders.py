@@ -23,7 +23,7 @@ async def test_place_order_happy_path_decrements_stock(client: AsyncClient, db_s
     response = await client.post(
         "/orders",
         json={"items": [{"product_id": product["id"], "quantity": 3}]},
-        headers={"Authorization": f"Bearer {customer_token}"},
+        headers={"Authorization": f"Bearer {customer_token}", "Idempotency-Key": "happy-path-key"},
     )
     assert response.status_code == 200
     order = response.json()
@@ -46,7 +46,7 @@ async def test_place_order_insufficient_stock_leaves_db_unchanged(
     response = await client.post(
         "/orders",
         json={"items": [{"product_id": product["id"], "quantity": 999}]},
-        headers={"Authorization": f"Bearer {customer_token}"},
+        headers={"Authorization": f"Bearer {customer_token}", "Idempotency-Key": "insufficient-stock-key"},
     )
     assert response.status_code == 400
 
@@ -69,7 +69,7 @@ async def test_order_idor_other_user_cannot_view_order(client: AsyncClient, db_s
     place_response = await client.post(
         "/orders",
         json={"items": [{"product_id": product["id"], "quantity": 1}]},
-        headers={"Authorization": f"Bearer {token_a}"},
+        headers={"Authorization": f"Bearer {token_a}", "Idempotency-Key": "idor-key"},
     )
     order_id = place_response.json()["id"]
 
@@ -89,7 +89,7 @@ async def test_admin_sees_all_orders(client: AsyncClient, db_session: AsyncSessi
     await client.post(
         "/orders",
         json={"items": [{"product_id": product["id"], "quantity": 1}]},
-        headers={"Authorization": f"Bearer {customer_token}"},
+        headers={"Authorization": f"Bearer {customer_token}", "Idempotency-Key": "admin-sees-all-key"},
     )
 
     admin_token = await register_and_login(client, "orders-admin@example.com", "pw", name="OrdersAdmin")

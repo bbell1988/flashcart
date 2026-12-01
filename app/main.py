@@ -1,11 +1,15 @@
-from fastapi import Depends, FastAPI, HTTPException
+import hashlib
+import json
+
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import JSONResponse
 from sqlalchemy import text, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
-from app.models import User, Product, Order, OrderItem
+from app.models import User, Product, Order, OrderItem, IdempotencyKey
 from app.schemas import (
     UserCreate,
     UserOut,
@@ -123,7 +127,32 @@ async def place_order(
     order_in: OrderCreate,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ):
+    if not idempotency_key:
+        raise HTTPException(status_code=400, detail="Idempotency-Key header is required")
+
+    request_hash = hashlib.sha256(order_in.model_dump_json().encode()).hexdigest()
+
+    existing_result = await db.execute(
+        select(IdempotencyKey).where(
+            IdempotencyKey.user_id == current_user.id,
+            IdempotencyKey.key == idempotency_key,
+        )
+    )
+    existing_key = existing_result.scalar_one_or_none()
+
+    if existing_key is not None:
+        if existing_key.request_hash != request_hash:
+            raise HTTPException(
+                status_code=409,
+                detail="Idempotency-Key was already used with a different request body",
+            )
+        return JSONResponse(
+            status_code=existing_key.response_status,
+            content=json.loads(existing_key.response_body),
+        )
+
     products: dict[int, Product] = {}
 
     for item in order_in.items:
@@ -179,6 +208,19 @@ async def place_order(
 
     await db.commit()
     await db.refresh(new_order, attribute_names=["items"])
+
+    order_out = OrderOut.model_validate(new_order)
+    db.add(
+        IdempotencyKey(
+            user_id=current_user.id,
+            key=idempotency_key,
+            request_hash=request_hash,
+            response_status=200,
+            response_body=order_out.model_dump_json(),
+        )
+    )
+    await db.commit()
+
     return new_order
 
 @app.get('/orders', response_model=list[OrderOut])
