@@ -61,7 +61,8 @@ reciting a pattern name.
 
 | Decision | Options considered | Why |
 |---|---|---|
-| _(fill in as you go, e.g. "RabbitMQ vs Kafka")_ | | |
+| Optimistic locking (`version` column + conditional `UPDATE ... WHERE version = :expected`) for stock decrements | Optimistic locking vs. pessimistic locking (`SELECT ... FOR UPDATE`) | Contention on a single product row is expected to be low-to-moderate and each order's critical section is short, so paying the cost of an explicit row lock held for the transaction's duration wasn't worth it. Optimistic locking lets the common case (no conflict) run at full speed with zero blocking, and only pays a retry cost in the rare case two requests actually collide. The conflict itself is detected via Postgres's own row-lock-on-write + `WHERE` re-evaluation under `READ COMMITTED` — no explicit locking call needed, just a version check baked into the `UPDATE`'s `WHERE` clause. |
+| Bounded retry (3 attempts) + re-check stock on conflict, rather than unbounded retry or immediate failure | Immediate `409` on first conflict vs. unbounded retry loop vs. bounded retry | A single conflict doesn't necessarily mean "no stock left" — it might just mean another request updated the row a moment earlier. Retrying a small, fixed number of times absorbs that kind of transient collision without making the client handle a `409` for something that would have succeeded on a second attempt. An unbounded retry risked spinning indefinitely under sustained contention; a fixed cap bounds the worst case and falls back to `409` once retries are exhausted. |
 
 ## Phases
 1. **Core API** — CRUD, Postgres, JWT auth, RBAC, tests, Docker

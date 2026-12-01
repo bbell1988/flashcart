@@ -1,5 +1,5 @@
-"""Integration test proving the Phase 2 concurrency bug: two simultaneous orders
-against a single unit of stock can both succeed, overselling it.
+"""Integration test guarding against a regression of the Phase 2 concurrency fix:
+two simultaneous orders against a single unit of stock must never both succeed.
 
 Unlike the rest of the suite, this hits a real running server over the network
 instead of the in-process ASGI client with a shared, savepoint-isolated session
@@ -37,10 +37,6 @@ async def _register_and_login(client: httpx.AsyncClient, email: str, password: s
 
 
 @pytest.mark.integration
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known bug: POST /orders has no concurrency control yet (Phase 2 Task 3 not implemented).",
-)
 async def test_concurrent_orders_do_not_oversell_stock():
     if not ADMIN_EMAIL or not ADMIN_PASSWORD:
         pytest.skip(
@@ -77,7 +73,8 @@ async def test_concurrent_orders_do_not_oversell_stock():
         final_product = await client.get(f"/products/{product_id}")
         final_stock_qty = final_product.json()["stock_qty"]
 
-        # Correct behavior once Task 3 lands: exactly one order wins (200),
-        # the other loses the race cleanly (4xx), and stock never goes negative.
-        assert statuses == [200, 409], f"unexpected status pair: {statuses}"
+        # Correct behavior: exactly one order wins (200), the other loses the
+        # race cleanly (4xx), and stock never goes negative.
+        assert statuses[0] == 200, f"expected exactly one winner, got: {statuses}"
+        assert statuses[1] in (400, 409), f"expected the loser to get a clean 4xx, got: {statuses}"
         assert final_stock_qty == 0, f"stock_qty went negative or wasn't decremented: {final_stock_qty}"

@@ -1,5 +1,5 @@
 from fastapi import Depends, FastAPI, HTTPException
-from sqlalchemy import text, select
+from sqlalchemy import text, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
@@ -141,9 +141,33 @@ async def place_order(
     db.add(new_order)
     await db.flush()
 
+    MAX_RETRIES = 3
+
     for item in order_in.items:
         product = products[item.product_id]
-        product.stock_qty -= item.quantity
+
+        for attempt in range(MAX_RETRIES):
+            result = await db.execute(
+                update(Product)
+                .where(Product.id == item.product_id, Product.version == product.version)
+                .values(stock_qty=Product.stock_qty - item.quantity, version=Product.version + 1)
+                .returning(Product.id)
+            )
+            if result.scalar_one_or_none() is not None:
+                break
+
+            refreshed = await db.execute(select(Product).where(Product.id == item.product_id))
+            product = refreshed.scalar_one()
+            if product.stock_qty < item.quantity:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f'Insufficient stock for product {item.product_id}',
+                )
+        else: # executes only if for loop completes without break
+            raise HTTPException(
+                status_code=409,
+                detail=f'Conflict updating stock for product {item.product_id}; please retry',
+            )
 
         order_item = OrderItem(
             order_id=new_order.id,
