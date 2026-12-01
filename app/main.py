@@ -206,7 +206,7 @@ async def place_order(
         )
         db.add(order_item)
 
-    await db.commit()
+    await db.flush()
     await db.refresh(new_order, attribute_names=["items"])
 
     order_out = OrderOut.model_validate(new_order)
