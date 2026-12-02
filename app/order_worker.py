@@ -22,6 +22,9 @@ DLQ_NAME = "order.created.dlq"
 FAILURE_THRESHOLD = 20  # ~20% of orders simulate a declined payment
 MAX_STOCK_RELEASE_RETRIES = 3
 
+MAX_PROCESSING_RETRIES = 3
+RETRY_BACKOFF_SECONDS = 1
+
 
 def should_fail(order_id: int) -> bool:
     """Deterministic stand-in for a real payment/fulfillment decision — same
@@ -77,7 +80,20 @@ async def finalize_order(order_id: int) -> None:
 async def handle_message(message: aio_pika.abc.AbstractIncomingMessage) -> None:
     async with message.process(requeue=False):
         payload = json.loads(message.body.decode())
-        await finalize_order(payload["order_id"])
+        order_id = payload["order_id"]
+
+        for attempt in range(1, MAX_PROCESSING_RETRIES + 1):
+            try:
+                await finalize_order(order_id)
+                return
+            except Exception:
+                logger.exception(
+                    "Error finalizing order %s (attempt %d/%d)",
+                    order_id, attempt, MAX_PROCESSING_RETRIES,
+                )
+                if attempt == MAX_PROCESSING_RETRIES:
+                    raise
+                await asyncio.sleep(RETRY_BACKOFF_SECONDS * attempt)
 
 
 async def main() -> None:
