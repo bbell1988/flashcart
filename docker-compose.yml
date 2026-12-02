@@ -72,6 +72,29 @@ services:
       jwt_algorithm: HS256
       jwt_expire_minutes: 30
 
+  order-worker:
+    build: .
+    restart: unless-stopped
+    command: python -m app.order_worker
+    depends_on:
+      postgres:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      postgres_user: flashcart
+      postgres_password: changeme
+      postgres_db: flashcart
+      postgres_host: postgres
+      postgres_port: 5432
+      rabbitmq_user: flashcart
+      rabbitmq_password: changeme
+      rabbitmq_host: rabbitmq
+      rabbitmq_port: 5672
+      jwt_secret: ${jwt_secret}
+      jwt_algorithm: HS256
+      jwt_expire_minutes: 30
+
 volumes:
   pgdata:
   rabbitmq_data:
